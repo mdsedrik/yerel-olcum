@@ -91,9 +91,7 @@ class PoseDetector:
     def detect(self, image_path: Path | str) -> PoseResult | None:
         import mediapipe as mp
 
-        bgr = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
-        if bgr is None:
-            raise ValueError(f"Görüntü okunamadı: {image_path}")
+        bgr = load_image(image_path)
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         with _quiet():
             res = self._landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
@@ -107,6 +105,24 @@ class PoseDetector:
         mask = np.squeeze(mask) > 0.5
         mask = _largest_component(mask)
         return PoseResult(bgr, mask, pts, vis, len(res.pose_landmarks))
+
+
+def load_image(path: Path | str) -> np.ndarray:
+    """JPG/PNG/HEIC görüntüyü BGR olarak okur; EXIF yönünü uygular."""
+    from PIL import Image, ImageOps
+
+    try:
+        import pillow_heif
+
+        pillow_heif.register_heif_opener()
+    except ImportError:  # HEIC desteği isteğe bağlı
+        pass
+    try:
+        with Image.open(path) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            return cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2BGR)
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"Görüntü okunamadı: {path} ({e})") from e
 
 
 def _largest_component(mask: np.ndarray) -> np.ndarray:

@@ -2,3 +2,5 @@ mediapipe>=0.10.14
 opencv-python-headless>=4.9
 numpy>=1.26
 pytest>=8
+pillow>=10
+pillow-heif>=0.16

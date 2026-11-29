@@ -12,9 +12,9 @@ from datetime import date
 from pathlib import Path
 
 from . import __version__
-from .measure import apply_calibration, indices, load_calibration, measure
+from .pipeline import run
 from .pose import DEFAULT_MODEL, PoseDetector
-from .report import SITE_TR, save
+from .report import SITE_TR
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -40,16 +40,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     with PoseDetector(a.model) as det:
-        front = det.detect(a.on)
-        side = det.detect(a.yan)
-
-    res = measure(front, side, a.boy)
-    calib = load_calibration(a.kalibrasyon)
-    calibrated = {k: apply_calibration(m.circumference_cm, k, calib) for k, m in res.measurements.items()}
-    idx = indices(calibrated, a.boy, a.kilo, a.cinsiyet)
-    inputs = {"on": a.on.name, "yan": a.yan.name, "boy_cm": a.boy, "kilo_kg": a.kilo, "cinsiyet": a.cinsiyet,
-              "kalibrasyon": bool(calib), "surum": __version__}
-    run_dir = save(a.cikti, a.hasta, a.tarih, inputs, res, calibrated, idx, front, side)
+        out = run(det, a.on, a.yan, a.boy, a.kilo, a.cinsiyet, a.hasta, a.tarih, a.cikti, a.kalibrasyon)
+    res, calibrated, idx, run_dir = out.result, out.calibrated, out.indices, out.run_dir
 
     for i in res.issues:
         print(f"[{i.level.upper()}] {i.message}")

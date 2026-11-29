@@ -75,6 +75,9 @@ def save(
 
     torso = [m for m in res.measurements.values() if m.front_x is None]
     limbs = [m for m in res.measurements.values() if m.front_x is not None]
+    for name, v in (("on.jpg", front), ("yan.jpg", side)):
+        if v is not None:
+            cv2.imwrite(str(run_dir / name), v.image, [cv2.IMWRITE_JPEG_QUALITY, 95])
     if front is not None:
         overlay(front, [m.front_y for m in torso], [(m.front_x, m.front_y) for m in limbs], run_dir / "kontrol_on.png")
     if side is not None:
