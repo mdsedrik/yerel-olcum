@@ -46,15 +46,15 @@ python -m yerelolcum --on on.jpg --yan yan.jpg --boy 172 --kilo 81 --cinsiyet K 
   - `veri/<hasta>/<tarih>/sonuc.json`: ayrıntılı sonuç, uyarılar
   - `kontrol_on.png`, `kontrol_yan.png`: ölçüm seviyelerinin çizildiği kontrol görselleri — **her ölçümde göz ile kontrol edin**.
 
-Fotoğraf uygun değilse program ölçümü **geçersiz** sayar ve nedenini yazar.
+Fotoğraf uygun değilse program ölçümü **geçersiz** sayar ve nedenini yazar. Teknik günlük satırlarını görmek için komutun başına `YERELOLCUM_AYRINTI=1` ekleyin.
 
 ## Çekim kuralları (tekrarlanabilirlik için kritik)
 
 1. Telefon dikey, göbek hizasında, sabit (tripod ideal); kişiye ~2,5–3 m mesafe.
 2. Düz, sade, vücuttan farklı renkte arka plan; iyi ve eşit ışık.
 3. Dar ve ince kıyafet (tayt + atlet); bol giysi, kemer, ayakkabı yok; uzun saç toplanmış.
-4. **Ön:** Yüz kameraya, ayaklar omuz genişliğinde, kollar gövdeden ~30° açık (A-duruşu), kollar gövdeye **değmemeli**.
-5. **Yan:** Tam profil (sağ yan), kollar hafif önde, ayaklar birleşik.
+4. **Ön:** Yüz kameraya, ayaklar omuz genişliğinde açık (**uyluklar birbirine değmemeli**), kollar gövdeden ~30° açık (A-duruşu), kollar gövdeye **değmemeli**.
+5. **Yan:** Tam profil (sağ yan), ayaklar birleşik ve dizler düz, **kollar öne doğru omuz hizasında uzatılmış** (aşağıdaki kollar bel/kalça derinliğini bozar).
 6. Baştan ayağa tüm vücut kadrajda, üstte ve altta boşluk olmalı; karede başka kişi olmamalı.
 7. Normal soluk verme sonunda çekim.
 
@@ -73,6 +73,8 @@ Validasyon sonrası her ölçüm için doğrusal düzeltme (`düzeltilmiş = a +
 
 - Torso kesiti gerçekte elips değildir; ham değerlerde sistematik sapma beklenir → kalibrasyon gerekir.
 - Bel seviyesi iskelet noktalarından **yaklaşık** belirlenir (alt kosta–iliak krest ortası yaklaşımı).
+- Boyun, omuz–ağız arasındaki en dar seviyede ölçülür; uzun saç veya yaka sonucu bozar.
+- Uylukları birbirine değen kişilerde (ör. yüksek VKİ) uyluk/baldır ölçülemez; program bunu uyarı olarak bildirir.
 - Uzun saç boyun ölçümünü, bol kıyafet tüm ölçümleri bozar.
 - Yağ yüzdesi denklemleri mezura ölçümleri için geliştirilmiştir; fotoğraf ölçümleriyle geçerliliği bilinmemektedir. US Navy denklem katsayıları orijinal rapordan teyit edilmelidir.
 - Gerçek fotoğraflarla henüz test edilmemiştir; testler ölçüleri bilinen yapay silüetlerle yapılmıştır (`pytest`).

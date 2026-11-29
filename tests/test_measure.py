@@ -9,7 +9,7 @@ from yerelolcum.geometry import ellipse_circumference, width_perpendicular
 from yerelolcum.measure import indices, measure
 from yerelolcum.pose import (
     ANKLE_L, ANKLE_R, ELBOW_L, ELBOW_R, HIP_L, HIP_R, KNEE_L, KNEE_R,
-    MOUTH_L, MOUTH_R, SHOULDER_L, SHOULDER_R, PoseResult,
+    MOUTH_L, MOUTH_R, SHOULDER_L, SHOULDER_R, WRIST_L, WRIST_R, PoseResult,
 )
 
 H, W = 1200, 700
@@ -28,29 +28,32 @@ def rect(m, y0, y1, x0, x1):
     m[y0:y1 + 1, x0:x1 + 1] = True
 
 
-def make_view(front: bool, arms_touch: bool = False) -> PoseResult:
+def make_view(front: bool, arms_touch: bool = False, legs_touch: bool = False,
+              side_arms_down: bool = False) -> PoseResult:
     m = np.zeros((H, W), bool)
     pts = np.zeros((33, 2))
     cx = 350
     if front:
         rect(m, TOP, 179, cx - 50, cx + 49)                       # baş
         rect(m, 180, 299, cx - NECK_W // 2, cx + NECK_W // 2 - 1)  # boyun
+        rect(m, 275, 299, cx - 80, cx + 79)                        # trapez eğimi (dışlanmalı)
         rect(m, 300, 649, cx - TORSO_W // 2, cx + TORSO_W // 2 - 1)  # gövde
         gap = 0 if arms_touch else 30
         for sgn in (-1, 1):                                        # kollar
             x_in = cx + sgn * (TORSO_W // 2 + gap)
             xa, xb = sorted((x_in, x_in + sgn * (ARM_W - 1)))
             rect(m, 300, 600, xa, xb)
-            leg_c = cx + sgn * 60                                  # bacaklar
+            leg_c = cx + sgn * (THIGH_W // 2 if legs_touch else 60)  # bacaklar
             rect(m, 650, 849, leg_c - THIGH_W // 2, leg_c + THIGH_W // 2 - 1)
             rect(m, 850, BOTTOM, leg_c - CALF_W // 2, leg_c + CALF_W // 2 - 1)
         arm_c = {-1: cx - TORSO_W // 2 - gap - ARM_W / 2 + 0.5, 1: cx + TORSO_W // 2 + gap + ARM_W / 2 - 0.5}
         # kişinin sağı görüntünün solunda
         pts[ELBOW_R] = (arm_c[-1], 500); pts[ELBOW_L] = (arm_c[1], 500)
         pts[SHOULDER_R] = (arm_c[-1], 300); pts[SHOULDER_L] = (arm_c[1], 300)
-        pts[HIP_R] = (cx - 60, 600); pts[HIP_L] = (cx + 60, 600)
-        pts[KNEE_R] = (cx - 60, 850); pts[KNEE_L] = (cx + 60, 850)
-        pts[ANKLE_R] = (cx - 60, 1050); pts[ANKLE_L] = (cx + 60, 1050)
+        lx = THIGH_W // 2 if legs_touch else 60
+        pts[HIP_R] = (cx - lx, 600); pts[HIP_L] = (cx + lx, 600)
+        pts[KNEE_R] = (cx - lx, 850); pts[KNEE_L] = (cx + lx, 850)
+        pts[ANKLE_R] = (cx - lx, 1050); pts[ANKLE_L] = (cx + lx, 1050)
     else:
         rect(m, TOP, 179, cx - 50, cx + 49)
         rect(m, 180, 299, cx - NECK_D // 2, cx + NECK_D // 2 - 1)
@@ -60,6 +63,8 @@ def make_view(front: bool, arms_touch: bool = False) -> PoseResult:
         for i, y in ((SHOULDER_L, 300), (SHOULDER_R, 300), (ELBOW_L, 450), (ELBOW_R, 450), (HIP_L, 600),
                      (HIP_R, 600), (KNEE_L, 850), (KNEE_R, 850), (ANKLE_L, 1050), (ANKLE_R, 1050)):
             pts[i] = (cx, y)
+        wy = 550 if side_arms_down else 300                       # kollar öne, omuz hizasında
+        pts[WRIST_L] = (cx + 150, wy); pts[WRIST_R] = (cx + 150, wy)
     pts[MOUTH_L] = (cx + 10, 200); pts[MOUTH_R] = (cx - 10, 200)
     return PoseResult(np.zeros((H, W, 3), np.uint8), m, pts, np.ones(33), 1)
 
@@ -123,3 +128,21 @@ def test_indices():
     assert idx["vki"] == pytest.approx(25.0)
     assert idx["bel_kalca_orani"] == pytest.approx(0.8)
     assert idx["bel_boy_orani"] == pytest.approx(0.5)
+
+
+def test_neck_ignores_trapezius_slope():
+    res = measure(make_view(True), make_view(False), HEIGHT_CM)
+    assert res.measurements["boyun"].width_cm == pytest.approx(NECK_W * S, rel=0.03)
+
+
+def test_touching_legs_skip_leg_sites_but_keep_torso():
+    res = measure(make_view(True, legs_touch=True), make_view(False), HEIGHT_CM)
+    assert res.ok
+    assert "bel" in res.measurements and "uyluk_sag" not in res.measurements
+    assert any("bacaklar" in i.message for i in res.issues)
+
+
+def test_side_arms_down_is_rejected():
+    res = measure(make_view(True), make_view(False, side_arms_down=True), HEIGHT_CM)
+    assert not res.ok
+    assert any("Yan fotoğrafta kollar" in i.message for i in res.issues)

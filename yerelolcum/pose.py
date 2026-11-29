@@ -1,6 +1,8 @@
 """MediaPipe Pose Landmarker ile iskelet noktaları ve kişi maskesi (tamamen yerel)."""
 from __future__ import annotations
 
+import contextlib
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,10 +36,33 @@ class PoseResult:
         return (self.points[i] + self.points[j]) / 2.0
 
 
+@contextlib.contextmanager
+def _quiet():
+    """MediaPipe/LiteRT'nin C++ kaynaklı günlük satırlarını gizler.
+
+    Ayrıntılı çıktı için: YERELOLCUM_AYRINTI=1
+    """
+    if os.environ.get("YERELOLCUM_AYRINTI") == "1":
+        yield
+        return
+    saved = [os.dup(1), os.dup(2)]
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(devnull, 1)
+        os.dup2(devnull, 2)
+        yield
+    finally:
+        os.dup2(saved[0], 1)
+        os.dup2(saved[1], 2)
+        for fd in saved + [devnull]:
+            os.close(fd)
+
+
 class PoseDetector:
     def __init__(self, model_path: Path | str = DEFAULT_MODEL):
-        from mediapipe.tasks.python import vision
-        from mediapipe.tasks.python.core import base_options
+        with _quiet():
+            from mediapipe.tasks.python import vision
+            from mediapipe.tasks.python.core import base_options
 
         model_path = Path(model_path)
         if not model_path.exists():
@@ -50,10 +75,12 @@ class PoseDetector:
             num_poses=2,  # birden fazla kişiyi yakalayıp uyarmak için
             output_segmentation_masks=True,
         )
-        self._landmarker = vision.PoseLandmarker.create_from_options(opts)
+        with _quiet():
+            self._landmarker = vision.PoseLandmarker.create_from_options(opts)
 
     def close(self) -> None:
-        self._landmarker.close()
+        with _quiet():
+            self._landmarker.close()
 
     def __enter__(self):
         return self
@@ -68,7 +95,8 @@ class PoseDetector:
         if bgr is None:
             raise ValueError(f"Görüntü okunamadı: {image_path}")
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-        res = self._landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
+        with _quiet():
+            res = self._landmarker.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
         if not res.pose_landmarks:
             return None
         h, w = bgr.shape[:2]

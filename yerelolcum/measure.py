@@ -27,12 +27,12 @@ from .geometry import (
 )
 from .pose import (
     ANKLE_L, ANKLE_R, ELBOW_L, ELBOW_R, HIP_L, HIP_R, KNEE_L, KNEE_R,
-    MOUTH_L, MOUTH_R, SHOULDER_L, SHOULDER_R, PoseResult,
+    MOUTH_L, MOUTH_R, SHOULDER_L, SHOULDER_R, WRIST_L, WRIST_R, PoseResult,
 )
 
 LEVELS = {
-    # omuz hattından ağız hizasına doğru oran
-    "neck_from_shoulder": 0.40,
+    # boyun: omuz hattından ağız hizasına doğru, en dar noktanın arandığı aralık
+    "neck_search": (0.15, 0.85),
     # kalça ekleminden omuz hattına doğru oran (bel: alt kosta–iliak krest ortası yaklaşımı)
     "waist_from_hip": 0.30,
     # kalça için en geniş noktanın aranacağı aralık (gövde boyu oranı, + aşağı)
@@ -65,6 +65,7 @@ class Measurement:
     front_y: float
     side_y: float | None
     note: str = ""
+    front_x: float | None = None  # uzuvlar için ölçüm noktası (kontrol görseli)
 
 
 @dataclass
@@ -97,6 +98,13 @@ def quality_checks(front: PoseResult | None, side: PoseResult | None) -> list[Is
         low = [i for i in KEY_POINTS if v.visibility[i] < 0.5]
         if low and name == "Ön":
             issues.append(Issue("uyari", f"Ön fotoğrafta bazı eklem noktaları net değil ({len(low)} nokta)."))
+    if side is not None:
+        s_sh, s_hip = side.mid(SHOULDER_L, SHOULDER_R), side.mid(HIP_L, HIP_R)
+        s_torso = s_hip[1] - s_sh[1]
+        if s_torso > 0:
+            if max(side.pt(WRIST_L)[1], side.pt(WRIST_R)[1]) > s_sh[1] + 0.35 * s_torso:
+                issues.append(Issue("hata", "Yan fotoğrafta kollar aşağıda; bel/kalça derinliğini bozar. "
+                                            "Kollar öne, omuz hizasında uzatılmalı."))
     if front is not None and side is not None:
         fsw = abs(front.pt(SHOULDER_L)[0] - front.pt(SHOULDER_R)[0])
         ssw = abs(side.pt(SHOULDER_L)[0] - side.pt(SHOULDER_R)[0])
@@ -151,9 +159,29 @@ def measure(front: PoseResult, side: PoseResult, height_cm: float) -> Result:
         c = ellipse_circumference(w * sf, d * ss)
         res.measurements[site] = Measurement(site, c, w * sf, d * ss, y, ys, note)
 
-    # Boyun
-    y_neck = f_sh[1] - LEVELS["neck_from_shoulder"] * (f_sh[1] - f_mouth[1])
-    torso_site("boyun", y_neck)
+    # Boyun: omuz–ağız arasında ön genişliğin en dar olduğu seviye (trapez eğimini dışlar);
+    # yan görünümde aynı aralıkta en dar derinlik (çene/baş dışlanır).
+    lo, hi = LEVELS["neck_search"]
+    span = f_sh[1] - f_mouth[1]
+    neck_x = f_mouth[0]
+    best = None
+    for y in np.arange(f_sh[1] - lo * span, f_sh[1] - hi * span, -1.0):
+        r = horizontal_run(front.mask, y, neck_x)
+        if r is not None and (best is None or r[1] - r[0] < best[0]):
+            best = (r[1] - r[0] + 1, float(y))
+    s_neck_x = side.mid(SHOULDER_L, SHOULDER_R)[0]
+    ys_lo, ys_hi = sorted((_side_y(fe, se, f_sh[1] - lo * span), _side_y(fe, se, f_sh[1] - hi * span)))
+    sbest = None
+    for y in np.arange(ys_lo, ys_hi, 1.0):
+        d = _side_depth(side, y, s_neck_x)
+        if d is not None and (sbest is None or d < sbest[0]):
+            sbest = (d, float(y))
+    if best and sbest:
+        w_cm, d_cm = best[0] * sf, sbest[0] * ss
+        res.measurements["boyun"] = Measurement(
+            "boyun", ellipse_circumference(w_cm, d_cm), w_cm, d_cm, best[1], sbest[1])
+    else:
+        res.issues.append(Issue("uyari", "boyun ölçülemedi."))
 
     # Bel
     y_waist = f_hip[1] - LEVELS["waist_from_hip"] * torso
@@ -198,19 +226,38 @@ def measure(front: PoseResult, side: PoseResult, height_cm: float) -> Result:
             d = _side_depth(side, ys, sx)
             if d is not None:
                 circ = ellipse_circumference(w_cm, d * ss)
-                res.measurements[site] = Measurement(site, circ, w_cm, d * ss, float(c[1]), ys)
+                res.measurements[site] = Measurement(site, circ, w_cm, d * ss, float(c[1]), ys, "", float(c[0]))
                 return
         res.measurements[site] = Measurement(
-            site, math.pi * w_cm, w_cm, None, float(c[1]), None, "dairesel kesit varsayımı"
+            site, math.pi * w_cm, w_cm, None, float(c[1]), None, "dairesel kesit varsayımı", float(c[0])
         )
 
     # Not: MediaPipe'ta "sol" kişinin solu; görüntüde sağ tarafta görünür.
     limb("ust_kol_sag", SHOULDER_R, ELBOW_R, LEVELS["arm_t"], use_side=False)
     limb("ust_kol_sol", SHOULDER_L, ELBOW_L, LEVELS["arm_t"], use_side=False)
-    limb("uyluk_sag", HIP_R, KNEE_R, LEVELS["thigh_t"], use_side=True)
-    limb("uyluk_sol", HIP_L, KNEE_L, LEVELS["thigh_t"], use_side=True)
-    limb("baldir_sag", KNEE_R, ANKLE_R, LEVELS["calf_search"], use_side=True)
-    limb("baldir_sol", KNEE_L, ANKLE_L, LEVELS["calf_search"], use_side=True)
+
+    # Bacaklar: önde birbirine değiyorsa ya da yanda hizalı değilse ölçülmez.
+    legs_ok = True
+    for (ar, br, al, bl, t) in ((HIP_R, KNEE_R, HIP_L, KNEE_L, LEVELS["thigh_t"]),
+                                (KNEE_R, ANKLE_R, KNEE_L, ANKLE_L, sum(LEVELS["calf_search"]) / 2)):
+        cr, cl = _lerp(front.pt(ar), front.pt(br), t), _lerp(front.pt(al), front.pt(bl), t)
+        r = horizontal_run(front.mask, cr[1], cr[0])
+        if r is not None and r[0] <= cl[0] <= r[1]:
+            legs_ok = False
+    if not legs_ok:
+        res.issues.append(Issue("uyari", "Ön fotoğrafta bacaklar birbirine değiyor; uyluk/baldır ölçülmedi. "
+                                         "Ayaklar omuz genişliğinde açık olmalı."))
+    s_leg = se.height_px
+    if max(abs(side.pt(KNEE_L)[0] - side.pt(KNEE_R)[0]),
+           abs(side.pt(ANKLE_L)[0] - side.pt(ANKLE_R)[0])) > 0.03 * s_leg:
+        legs_ok = False
+        res.issues.append(Issue("uyari", "Yan fotoğrafta bacaklar üst üste değil; uyluk/baldır ölçülmedi. "
+                                         "Ayaklar birleşik ve dizler düz olmalı."))
+    if legs_ok:
+        limb("uyluk_sag", HIP_R, KNEE_R, LEVELS["thigh_t"], use_side=True)
+        limb("uyluk_sol", HIP_L, KNEE_L, LEVELS["thigh_t"], use_side=True)
+        limb("baldir_sag", KNEE_R, ANKLE_R, LEVELS["calf_search"], use_side=True)
+        limb("baldir_sol", KNEE_L, ANKLE_L, LEVELS["calf_search"], use_side=True)
     return res
 
 

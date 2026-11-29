@@ -21,15 +21,18 @@ SITE_TR = {
 INDEX_KEYS = ["vki", "bel_kalca_orani", "bel_boy_orani", "yag_yuzdesi_rfm_tahmini", "yag_yuzdesi_navy_tahmini"]
 
 
-def overlay(view: PoseResult, ys: list[float], path: Path) -> None:
-    """Ölçüm seviyelerini görüntü üzerine çizer (klinik kontrol için)."""
+def overlay(view: PoseResult, lines: list[float], points: list[tuple[float, float]], path: Path) -> None:
+    """Ölçüm seviyelerini (gövde: yatay çizgi, uzuv: daire) görüntüye çizer."""
     img = view.image.copy()
     tint = np.zeros_like(img)
     tint[view.mask] = (0, 180, 0)
     img = cv2.addWeighted(img, 1.0, tint, 0.35, 0)
-    for y in ys:
+    th = max(2, img.shape[0] // 600)
+    for y in lines:
         yi = int(round(y))
-        cv2.line(img, (0, yi), (img.shape[1] - 1, yi), (0, 0, 255), 2)
+        cv2.line(img, (0, yi), (img.shape[1] - 1, yi), (0, 0, 255), th)
+    for x, y in points:
+        cv2.circle(img, (int(round(x)), int(round(y))), 6 * th, (255, 0, 0), th)
     cv2.imwrite(str(path), img)
 
 
@@ -70,10 +73,12 @@ def save(
     }
     (run_dir / "sonuc.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    torso = [m for m in res.measurements.values() if m.front_x is None]
+    limbs = [m for m in res.measurements.values() if m.front_x is not None]
     if front is not None:
-        overlay(front, [m.front_y for m in res.measurements.values() if m.site in ("boyun", "bel", "kalca")], run_dir / "kontrol_on.png")
+        overlay(front, [m.front_y for m in torso], [(m.front_x, m.front_y) for m in limbs], run_dir / "kontrol_on.png")
     if side is not None:
-        overlay(side, [m.side_y for m in res.measurements.values() if m.side_y is not None and m.site in ("boyun", "bel", "kalca")], run_dir / "kontrol_yan.png")
+        overlay(side, [m.side_y for m in res.measurements.values() if m.side_y is not None], [], run_dir / "kontrol_yan.png")
 
     # Tüm hastalar için tek CSV (zaman serisi / araştırma veri seti)
     csv_path = out_dir / "olcumler.csv"
