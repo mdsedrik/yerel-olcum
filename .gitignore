@@ -1,0 +1,15 @@
+# Hasta verisi ve fotoğraflar ASLA depoya girmez
+veri/
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.HEIC
+*.csv
+kalibrasyon.json
+# Model ve ortam
+models/
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store

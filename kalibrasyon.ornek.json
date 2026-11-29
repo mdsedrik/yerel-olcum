@@ -1,0 +1,6 @@
+{
+  "_aciklama": "Validasyon sonrası doldurulur: duzeltilmis = a + b * ham. Kullanmak için kalibrasyon.json olarak kopyalayın.",
+  "bel": [0.0, 1.0],
+  "kalca": [0.0, 1.0],
+  "boyun": [0.0, 1.0]
+}
